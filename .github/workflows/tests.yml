@@ -7,9 +7,10 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # setup-python has no 3.9 build on Ubuntu 26.04
     timeout-minutes: 5
     strategy:
+      fail-fast: false
       matrix:
         python: ["3.9", "3.12", "3.14"]
     steps:
