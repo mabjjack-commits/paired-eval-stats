@@ -147,3 +147,117 @@ class CommandTests(unittest.TestCase):
         ]:
             with self.subTest(options=options):
                 self.invoke(*options, code=2)
+
+    def test_duplicate_gate_never_overrides_an_earlier_bound(self):
+        self.a = EXAMPLES / "base.csv"
+        self.b = EXAMPLES / "trial.jsonl"
+        for flag, strict, loose in [
+            ("--min-candidate", "0.8", "0.7"), ("--max-candidate", "0.7", "0.8"),
+            ("--min-delta", "0.3", "0.2"), ("--max-delta", "0.2", "0.3"),
+        ]:
+            with self.subTest(flag=flag):
+                self.invoke(flag, strict, code=1)
+                self.invoke(flag, loose)
+                for options in [(flag, strict, flag, loose),
+                                (f"{flag}={loose}", flag, strict),
+                                (flag, loose, f"{flag}={loose}")]:
+                    error = self.invoke(*options, code=2)
+                    self.assertIn(flag, error)
+                    self.assertIn("only once", error)
+
+    def test_distinct_gates_still_combine(self):
+        report = self.invoke("--min-candidate", "0.5", "--max-candidate", "0.5",
+                             "--min-delta=0", "--max-delta=0")
+        self.assertEqual(len(report["gates"]), 4)
+        self.assertTrue(all(g["passed"] for g in report["gates"]))
+
+    def test_group_warning_independent_of_interval_eligibility(self):
+        for sizes, dominant, eligible in [
+            ([3] + [1] * 9, False, True),  # exactly 25%, exactly 10 groups
+            ([4] + [1] * 9, True, True),
+            ([3, 2] + [1] * 7, False, False),  # exactly 25%, 9 groups
+            ([4] + [1] * 8, True, False),
+            ([1], True, False),
+        ]:
+            for kind, unit in [("score", "ms"), ("binary", "pass")]:
+                with self.subTest(sizes=sizes, kind=kind):
+                    data = HEADER + ",group\n" + "".join(
+                        f"{i}-{j},test,{unit},0,s{i}\n"
+                        for i, size in enumerate(sizes) for j in range(size)
+                    )
+                    self.write_pair(data, data)
+                    report = self.invoke(kind=kind)
+                    notes = " ".join(report["warnings"])
+                    self.assertEqual("over 25%" in notes, dominant)
+                    self.assertEqual("interval withheld" in notes, not eligible)
+                    self.assertEqual(report["bootstrap"] is not None, eligible)
+                    self.assertIsNone(report["mcnemar"])
+
+    def test_tiny_ungrouped_sample_has_no_group_warning(self):
+        self.write_pair(SIMPLE.replace("pass", "ms"), SIMPLE.replace("pass", "ms"))
+        result = self.invoke(kind="score", output="markdown")
+        self.assertIn("interval withheld", result)
+        self.assertNotIn("over 25%", result)
+
+    def test_group_warning_uses_matched_rows_only(self):
+        data = HEADER + ",group\n" + "".join(
+            f"{i},m,ms,0,s{max(i-2, 0)}\n" for i in range(12)
+        )
+        self.write_pair(data, data.rsplit("11,m", 1)[0])
+        report = self.invoke("--missing", "drop", kind="score")
+        self.assertEqual(report["coverage"]["matched"], 11)
+        self.assertTrue(any("over 25%" in w for w in report["warnings"]))
+        self.assertIsNone(report["bootstrap"])
+
+    def test_direction_is_exact_raw_delta_policy(self):
+        for direction, candidate, bound, threshold in [
+            ("higher", "1.999999999", "min_delta", "-0.000000001"),
+            ("lower", "2.000000001", "max_delta", "0.000000001"),
+        ]:
+            with self.subTest(direction=direction):
+                self.write_pair(HEADER + "\na,m,points,2", HEADER + f"\na,m,points,{candidate}")
+                opts = ["--direction", direction, "--max-regression", "0.000000001"]
+                report = self.invoke(*opts, kind="score")
+                policy = report.pop("regression_policy")
+                self.assertEqual(policy["direction"], direction)
+                self.assertIn("does not establish", policy["scope"])
+                raw = self.invoke("--" + bound.replace("_", "-"), threshold, kind="score")
+                self.assertEqual(report, raw)
+                self.invoke(*opts[:3], "0", kind="score", code=1)
+                self.a, self.b = self.b, self.a
+                self.invoke(*opts[:3], "0", kind="score")
+
+    def test_direction_does_not_change_paired_inference(self):
+        self.a = EXAMPLES / "after.csv"
+        self.b = EXAMPLES / "before.csv"
+        opts = ["--direction", "lower", "--max-regression", "4.3125", "--seed", "42"]
+        report = self.invoke(*opts, kind="score")
+        self.assertEqual(report["delta"], 4.3125)
+        self.assertEqual(report["bootstrap"], self.invoke("--seed", "42", kind="score")["bootstrap"])
+        self.invoke(*opts, "--max-candidate", "150", kind="score", code=1)
+        md = self.invoke(*opts, kind="score", output="markdown")
+        self.assertIn("Lower is better", md)
+        self.assertIn("does not establish statistical non-inferiority", md)
+
+    def test_binary_direction_uses_fractional_margin(self):
+        self.a = EXAMPLES / "trial.jsonl"
+        self.b = EXAMPLES / "base.csv"
+        opts = ["--direction", "higher", "--max-regression"]
+        report = self.invoke(*opts, "0.25")
+        self.assertEqual(report["gates"], [
+            {"rule": "min_delta", "threshold": "-0.25", "passed": True}
+        ])
+        self.assertEqual(report["mcnemar"]["p_value"], 0.625)
+        self.invoke(*opts, "0.249999999", code=1)
+
+    def test_direction_rejects_ambiguous_or_invalid_policy(self):
+        opts = ["--direction", "higher", "--max-regression", "0"]
+        for args in [
+            opts[:2], opts[2:], opts + ["--direction=lower"],
+            opts + ["--max-regression=0"], opts + ["--min-delta", "0"],
+            opts + ["--max-delta", "0"], opts + ["--missing", "drop"],
+            ["--direction", "lower", "--max-regression", "0"],
+            *[opts[:3] + [m] for m in ["-0.01", "1.000000001", "NaN", "1e-3"]],
+        ]:
+            with self.subTest(args=args):
+                self.invoke(*args, code=2)
