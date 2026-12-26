@@ -1,0 +1,34 @@
+{
+  "baseline_mean": 150.625,
+  "bootstrap": {
+    "confidence": 0.95,
+    "high": -0.8482404692082112,
+    "low": -7.806878557874763,
+    "method": "percentile",
+    "repeats": 2000,
+    "seed": 42
+  },
+  "candidate_mean": 146.3125,
+  "coverage": {
+    "baseline_only": 0,
+    "candidate_only": 0,
+    "matched": 32,
+    "missing_policy": "error"
+  },
+  "delta": -4.3125,
+  "estimand": "row-weighted mean of candidate minus baseline on matched IDs",
+  "gates": [],
+  "independence_unit": "group",
+  "independent_units": 16,
+  "kind": "score",
+  "mcnemar": null,
+  "metric": "latency",
+  "schema_version": 1,
+  "scope": "Inference assumes independent, representative sampling units. This comparison cannot establish general superiority.",
+  "table": null,
+  "tool_version": "0.2.0",
+  "unit": "ms",
+  "warnings": [
+    "Fewer than 30 units. Percentile coverage may be poor."
+  ]
+}

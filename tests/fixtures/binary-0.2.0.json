@@ -1,0 +1,38 @@
+{
+  "baseline_mean": 0.5,
+  "bootstrap": null,
+  "candidate_mean": 0.75,
+  "coverage": {
+    "baseline_only": 0,
+    "candidate_only": 0,
+    "matched": 8,
+    "missing_policy": "error"
+  },
+  "delta": 0.25,
+  "estimand": "row-weighted mean of candidate minus baseline on matched IDs",
+  "gates": [],
+  "independence_unit": "pair",
+  "independent_units": 8,
+  "kind": "binary",
+  "mcnemar": {
+    "alternative": "two-sided",
+    "discordant": 4,
+    "p_decimal": "0.625",
+    "p_value": 0.625
+  },
+  "metric": "solved",
+  "schema_version": 1,
+  "scope": "Inference assumes independent, representative sampling units. This comparison cannot establish general superiority.",
+  "table": {
+    "fail_fail": 1,
+    "fail_pass": 3,
+    "pass_fail": 1,
+    "pass_pass": 3
+  },
+  "tool_version": "0.2.0",
+  "unit": "pass",
+  "warnings": [
+    "Very few independent units. Treat the observed change as exploratory.",
+    "Few discordant pairs. The exact test has limited resolution."
+  ]
+}
