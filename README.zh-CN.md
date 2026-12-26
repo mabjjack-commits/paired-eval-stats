@@ -6,16 +6,26 @@
 
 ## 快速试用
 
-在源码目录里，可直接用 `python3 -m paired_eval_stats` 替代下文的 `paired-eval-stats`，无需安装或联网。已有 wheel 时，在 wheel 所在目录运行以下命令即可离线安装。
+在解压后的源码根目录执行下列命令即可离线试用，无需安装。下文示例路径均相对于源码根目录，可将命令名换成 `python3 -m paired_eval_stats`。
 
 ```sh
+python3 -m paired_eval_stats --version
+python3 -m paired_eval_stats examples/base.csv examples/trial.jsonl --kind binary
+```
+
+若需安装命令行工具，在源码根目录用已有 setuptools ≥58 和 wheel 的 Python 构建。若已取得对应 wheel，将它放到源码根目录的 `dist/` 下，跳过第一行。以下为 macOS 或 Linux 命令。运行时无需联网。
+
+```sh
+python3 -m pip wheel --no-index --no-build-isolation --no-deps . -w dist
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install --no-index --no-deps paired_eval_stats-0.2.0-py3-none-any.whl
+python -m pip install --no-index --no-deps dist/paired_eval_stats-0.3.0-py3-none-any.whl
+python -m pip check
+paired-eval-stats --version
 paired-eval-stats --help
 ```
 
-从源码安装可用 `python -m pip install .`，此时 pip 可能下载构建工具。若已有 setuptools ≥58 和 wheel，可加 `--no-index --no-build-isolation` 离线构建。下列示例路径相对于源码目录。
+应显示 `paired-eval-stats 0.3.0`。如允许 pip 下载构建工具，可在新虚拟环境中直接执行 `python -m pip install .`。以下命令使用源码随附的合成数据，wheel 仅安装工具。
 
 ```sh
 paired-eval-stats examples/base.csv examples/trial.jsonl --kind binary
@@ -31,6 +41,50 @@ paired-eval-stats examples/before.csv examples/after.csv --kind score --seed 42 
 
 第二个例子包含 16 个会话的 32 条时延记录。逐行配对后，平均差值为 **−4.3125 毫秒**。重采样保留每个会话内的所有记录。独立会话较少，区间仅供探索性参考。
 
+## 连续测量值
+
+用 `--kind continuous` 比较非负的时延、资源成本等指标。成本类须指定 `--direction lower`，吞吐量等越高越好的指标用 `--direction higher`。沿用下文的输入约定，两边必须明示相同指标和单位，可选相同分组。输入范围为 0 至 10⁹，小数部分最多 9 位。请确保负载、测量时间窗口和单位可比。差值可以为负。原始测量值可为负的任务请用 `--kind score`。
+
+```sh
+paired-eval-stats examples/tail-base.csv examples/tail-trial.jsonl --kind continuous --direction lower
+paired-eval-stats examples/before.csv examples/after.csv --kind continuous --direction lower \
+  --independent group --repeats 2000 --seed 42 --format json
+```
+
+### 如何读报告
+
+第一条命令的 6 个合成时延样例按 ID 配对后，候选减基线分别为 0、+15、−2、−10、−10 和 +50 毫秒。3 项改善、2 项恶化、1 项持平。虽然两侧中位数都是 15 毫秒，**逐项差值的中位数却是 −1 毫秒**。平均差值为 +43/6 毫秒，候选 p95 从 47.5 升至 82.5 毫秒。只有 6 对样例时，单条尾部观测就能大幅影响结果。
+
+| JSON 字段 | 含义 |
+| --- | --- |
+| `delta`、`median_delta` | 配对差值的算术平均值和中位数。偶数样本取中间两个数的平均值，每个匹配行等权。 |
+| `quantiles.baseline`、`quantiles.candidate` | 两侧各自的 p50、p95、p99，以十进制字符串保存。各自排序后在从 0 开始的位置 (n−1)q 线性插值，q 依次为 0.50、0.95、0.99。 |
+| `relative_mean_change` | （候选总和 − 基线总和）除以基线总和。结果是比例，例如 43/125 = 0.344。基线均值为零时返回 null。个别零基线仍参与汇总，由 `zero_baselines` 统计，不逐行做除法。 |
+| `changes` | 按指定方向精确计数改善、恶化和持平的行数，不受容许退步量影响。 |
+| `sign_test`、`bootstrap` | 默认均为 null。文件名、ID 和观测数量都不足以证明独立性。 |
+| `exact` | 十进制字符串保存两侧总和、差值总和与配对差值中位数。用 `delta_total` 除以 `coverage.matched` 可复核均值差，除以非零的 `baseline_total` 可复核相对变化。常规均值、差值、比率和区间为浮点数，显示相等仍可能跨过门槛。 |
+
+### 两种预算检查
+
+**时延预算。** 假设同一批请求允许平均时延增加 8 毫秒，且候选 p95 不得超过 80 毫秒。按上面的插值定义，候选最慢两项为 30 和 100 毫秒，p95 为 30 + 0.75 × (100 − 30) = 82.5 毫秒。平均值通过，但尾部超限，下面第一条命令预期退出 1。先检查 q6 的慢请求并补充可比观测，不能将这六条推及整个服务。
+
+**网络出口成本。** 假设四个任务从免收费的本地路径改为按量计费。基线均为 0 美元，候选合计 0.012 美元，平均每项增加 0.003 美元。相对变化没有定义，JSON 返回 `null`。第二条命令按每项平均绝对预算 0.003 美元检查，刚好达标，退出 0。两组数据都是虚构的，分别运行命令。
+
+```sh
+paired-eval-stats examples/tail-base.csv examples/tail-trial.jsonl --kind continuous --direction lower --max-regression 8 --max-p95 80
+paired-eval-stats examples/cost-base.csv examples/cost-trial.csv --kind continuous --direction lower --max-candidate 0.003 --format json
+```
+
+### 可选统计推断
+
+仅在各配对 ID 独立且有代表性、没有分组列时指定 `--independent pair`。同一会话多次测量时，若各会话独立且有代表性，须在两侧提供相同分组，并用 `--independent group`。声明和输入结构冲突会报错。会话重叠、观测受共同时间趋势影响或独立性未知时，省略该选项。软件无法核实采样设计。
+
+- 声明独立单位会启用双尾精确符号检验。每个独立单位仅贡献一个方向，取配对差值或**组内配对差值均值**的符号。只在检验时排除零差值。设有 m 个非平局单位，零假设为以非平局为条件，各方向独立且改善和恶化等可能。2^m 个等概率方向组合中，恰有 j 个改善的组合数为 C(m,j)。按下文二元检验的同一公式计算含观测值的双尾概率。全部平局时 p 值无定义。非平局很少时分辨率有限。浮点数下溢时 `p_value` 返回 null，可读 `p_decimal`。该检验只针对非平局方向，无法证明均值或尾延迟发生变化。
+- 另加 `--repeats B`，可对**按行等权的平均配对差值**计算 95% 百分位区间。按完整配对或整组重采样，每轮用实际抽到的行数作分母，保留平局。此模式使用 `--seed` 时必须显式指定重采样次数。沿用下文的计算量限制。独立单位不足 10 个或区间端点重合时不输出区间。组数较少或组大小悬殊时，覆盖率可能不理想。符号检验每组只计一次，而大组对均值贡献更多行。
+- 原有均值门槛仍按观测值判定。方向为 `lower` 时，可用 `--max-p95 X` 要求候选 p95 不超过原单位下的 X。门槛判定在显示为浮点数前采用定点整数精确比较，包括 p95 的插值部分。使用门槛必须严格配对。通过业务容限不能证明统计非劣效。每项参数只允许指定一次。
+
+在 16 个合成会话中，按组内平均差值的符号计，10 组改善、6 组恶化，双尾 p = 0.454498291015625。符号检验要求在给定非平局单位后，各单位方向独立且各自改善概率均为 1/2，仅总体改善与恶化次数接近不足以支持这个假设。组内多数行改善仍可能因一次大幅变慢而计为恶化。整数计算尾部计数，`p_decimal` 最多保留 17 位有效数字。示例中的整组重采样区间约为 [−7.81, −0.85] 毫秒，回答的是按行等权的平均变化问题。两个统计量的目标不同，16 组的区间仅供探索。
+
 ## 输入约定
 
 第一个文件为基线，第二个为候选。每个文件都须是 UTF-8 编码的普通文件，可带文件头 BOM。支持带表头的 `.csv` 和每行一个对象的 `.jsonl`，两侧格式可不同。字段顺序不限，只接受下列字段。
@@ -40,7 +94,7 @@ paired-eval-stats examples/before.csv examples/after.csv --kind score --seed 42 
 | `id` | 唯一的配对标识字符串，区分大小写，保留前导零。 |
 | `metric` | 两个文件共用一个指标名，例如 `solved`、`latency`。 |
 | `unit` | 两侧统一单位。二元结果专用 `pass`。数值可用 `ms`、`points`、`ratio`、`percent` 等。 |
-| `value` | 二元结果只能写 `0` 或 `1`。数值使用普通十进制，如 `-0.125`。JSON 中必须是数字。 |
+| `value` | 二元结果只能写 `0` 或 `1`。普通得分使用十进制，如 `-0.125`。连续测量值须非负。JSON 中必须是数字。 |
 | `group` | 可选，标记独立分组的字符串，如会话 ID。两个文件须全部提供或全部省略。同一 ID 在两侧的分组须相同。 |
 
 ```csv
@@ -77,12 +131,12 @@ p = min(1, 2 * sum(C(m,j), j=0..min(g,l)) / 2^m)
 - 抽样单位需要相互独立且具有代表性。允许组内依赖。跨组依赖、重叠区块、评分规则系统性变化或输入中没有体现的运行随机性都可能使推断失效。对没有抽样假设的固定题库，建议仅按描述性结果解读。
 - 独立单位少于 10 个时不输出区间。少于 30 个、单个组占全部行数超过 25% 或区间宽度为零时给出提示。这些经验界限不能保证覆盖率。观测到的差值完全相同，也可能遗漏其他变化。增加重采样次数不能补足独立样本。
 - 单组占比只按成功配对的行计算。超过 25% 时，即使因组数过少而不输出区间，也会提示该组的影响。恰好 25% 时不触发此项提示。
-- `--seed` 默认 0，范围为 0 至 4294967295。`--repeats` 默认 2000，范围为 1000 至 50000，累计抽取最多 4000 万个单位。两项仅用于 bootstrap。程序先排序 ID 和组名。逐字节复现时请固定工具版本、Python 版本和参数。
+- `--seed` 默认 0，范围为 0 至 4294967295。普通得分及分组二元结果的 `--repeats` 默认 2000，范围为 1000 至 50000，累计抽取最多 4000 万个单位。两项仅用于 bootstrap。程序先排序 ID 和组名。逐字节复现时请固定工具版本、Python 版本和参数。
 - 应事先确定比较方案。反复检验、挑选检查点和同时比较多个指标会增加假发现风险。工具未做多重比较校正，也不会给出模型普适优劣的判断。
 
 ## 报告和回归门槛
 
-默认输出 Markdown。`--format json` 输出版本 1 的结构化报告，包括配对情况、均值、差值、假设独立的单位、四格表、推断、门槛和警告。不适用或未计算的分析为 `null`。极小概率请读取十进制字符串 `mcnemar.p_decimal`，浮点数下溢时 `p_value` 为 `null`。均值和区间按浮点数显示，门槛以十进制字符串记录，判定使用精确的定点整数总和。
+默认输出 Markdown。对二元和 `score` 模式，`--format json` 输出版本 1 的结构化报告，包括配对情况、均值、差值、假设独立的单位、四格表、推断、门槛和警告。不适用或未计算的分析为 `null`。极小概率请读取十进制字符串 `mcnemar.p_decimal`，浮点数下溢时 `p_value` 为 `null`。均值和区间按浮点数显示，门槛以十进制字符串记录，判定使用精确的定点整数总和。
 
 ```sh
 paired-eval-stats examples/base.csv examples/trial.jsonl --kind binary \
@@ -95,9 +149,9 @@ paired-eval-stats examples/before.csv examples/after.csv --kind score \
 
 ### 指定可容许的退步量
 
-每种门槛最多指定一次。重复同名门槛会退出 2，包括重复相同数值和混用 `--参数 数值`、`--参数=数值` 的情况。后一个参数无法覆盖前一个门槛。
+每个选项最多指定一次。重复同名门槛会退出 2，包括重复相同数值和混用 `--参数 数值`、`--参数=数值` 的情况。后一个参数无法覆盖前一个门槛。
 
-同时使用 `--direction` 和 `--max-regression M` 可设定业务上能接受的最大绝对退步量 M。差值始终为候选减基线。判定只依据观测均值，通过门槛不能证明统计非劣、等效或未来表现。
+二元和 `score` 模式仅在指定容限时使用方向参数，连续模式始终需要指定方向。同时使用 `--direction` 和 `--max-regression M` 可设定业务上能接受的最大绝对退步量 M。差值始终为候选减基线。该退步量只依据观测均值判定，通过门槛不能证明统计非劣、等效或未来表现。
 
 | 偏好方向 | 包含边界的条件 | 等价原始门槛 | 例子 |
 | --- | --- | --- | --- |
@@ -116,6 +170,12 @@ paired-eval-stats examples/before.csv examples/after.csv --kind score --directio
 | 0 | 报告有效，未设置门槛或全部通过 |
 | 1 | 报告有效，至少一个门槛未通过 |
 | 2 | 参数、输入或计算量不符合要求，诊断写入标准错误 |
+
+## 版本与历史重放
+
+`tool_version` 标识生成报告的软件版本，`schema_version` 标识报告结构。先按 `kind` 和 `schema_version` 选择解析方式。0.3.0 保留二元和 `score` 的第 1 版结构，为 `continuous` 提供独立的第 1 版结构。旧版消费者应明确拒绝未知类型。重复指定分析参数会退出 2，包含过去可能被后值覆盖的 `--seed` 等选项。
+
+`tests/fixtures/` 存放用 0.2.0（提交 `7396a1c`）执行开头两条安装后示例、均指定 JSON 输出得到的合成报告。测试只允许 `tool_version` 变化。需逐字节重放历史输出时，请保留原始输入、参数、Python 版本与当时的工具版本。
 
 ## 开发与验证
 
