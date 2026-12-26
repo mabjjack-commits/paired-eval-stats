@@ -11,7 +11,7 @@ From an unpacked source tree, use `python3 -m paired_eval_stats` in place of the
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install --no-index --no-deps paired_eval_stats-0.1.0-py3-none-any.whl
+python -m pip install --no-index --no-deps paired_eval_stats-0.2.0-py3-none-any.whl
 paired-eval-stats --help
 ```
 
@@ -76,6 +76,7 @@ With no discordance the convention is p = 1. With all m > 0 changes in one direc
 
 - Use independent, representative pairs or independent, representative groups with arbitrary within-group dependence. This cannot account for cross-group dependence, overlapping blocks, systematic grading changes, or run-to-run randomness absent from the inputs. For a fixed benchmark without a sampling model, read the summaries descriptively.
 - Fewer than 10 sampling units suppresses the interval. Below 30 units, a dominant group (>25% of rows), or a collapsed interval triggers a warning. These are practical flags, not coverage guarantees. A constant observed difference can hide unseen variation. Additional resamples cannot substitute for additional independent observations.
+- The group share uses matched rows only. A group above 25% triggers a warning even if the interval is withheld. Exactly 25% does not.
 - `--seed` defaults to 0 (range 0–4294967295). `--repeats` defaults to 2000 (1000–50000, at most 40 million unit draws). These options apply only to bootstrap analyses. IDs and group labels are sorted first. Pin the same tool and Python version for byte-for-byte reproducibility.
 - Choose comparisons before seeing the outcomes. Repeated testing, checkpoint selection and many metrics can inflate false discoveries. No multiplicity adjustment or universal model ranking is provided.
 
@@ -91,6 +92,24 @@ paired-eval-stats examples/before.csv examples/after.csv --kind score \
 ```
 
 `--min-candidate` and `--max-candidate` bound the observed candidate mean. `--min-delta` and `--max-delta` bound the signed paired difference. All are inclusive and must pass together. Binary thresholds are fractions in [0,1] for means or [−1,1] for changes. Score thresholds follow the score format, with delta bounds up to ±2×10⁹. Gates require strict matching and do not use p-values or intervals.
+
+### Set a tolerance in the original units
+
+Specify each gate at most once. Repeated flags (including identical values or mixed `--flag value` and `--flag=value` spellings) fail with exit 2. An additional argument cannot silently weaken an earlier gate.
+
+Use `--direction` together with `--max-regression M` to allow an absolute worsening of at most M. The reported delta always remains candidate minus baseline. This policy checks observed means only. Passing does not establish statistical non-inferiority, equivalence, or likely future performance.
+
+| Preferred direction | Inclusive condition | Equivalent raw gate | Example |
+| --- | --- | --- | --- |
+| `higher` | delta ≥ −M | `--min-delta -M` | A pass-rate drop of 1 percentage point uses M = 0.01 |
+| `lower` | delta ≤ M | `--max-delta M` | An increase of 5 ms uses M = 5 |
+
+Use a nonnegative M in the same decimal format as a delta bound. Binary pass rates require `higher` and M ≤ 1. Do not mix this pair of flags with explicit delta bounds. Candidate bounds can be added independently. JSON includes the requested `regression_policy` only when supplied, plus the equivalent signed rule in `gates`.
+
+```sh
+paired-eval-stats examples/base.csv examples/trial.jsonl --kind binary --direction higher --max-regression 0.01
+paired-eval-stats examples/before.csv examples/after.csv --kind score --direction lower --max-regression 5 --max-candidate 150
+```
 
 | Exit | Meaning |
 | --- | --- |

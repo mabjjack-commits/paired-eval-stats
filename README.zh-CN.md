@@ -11,7 +11,7 @@
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install --no-index --no-deps paired_eval_stats-0.1.0-py3-none-any.whl
+python -m pip install --no-index --no-deps paired_eval_stats-0.2.0-py3-none-any.whl
 paired-eval-stats --help
 ```
 
@@ -76,6 +76,7 @@ p = min(1, 2 * sum(C(m,j), j=0..min(g,l)) / 2^m)
 
 - 抽样单位需要相互独立且具有代表性。允许组内依赖。跨组依赖、重叠区块、评分规则系统性变化或输入中没有体现的运行随机性都可能使推断失效。对没有抽样假设的固定题库，建议仅按描述性结果解读。
 - 独立单位少于 10 个时不输出区间。少于 30 个、单个组占全部行数超过 25% 或区间宽度为零时给出提示。这些经验界限不能保证覆盖率。观测到的差值完全相同，也可能遗漏其他变化。增加重采样次数不能补足独立样本。
+- 单组占比只按成功配对的行计算。超过 25% 时，即使因组数过少而不输出区间，也会提示该组的影响。恰好 25% 时不触发此项提示。
 - `--seed` 默认 0，范围为 0 至 4294967295。`--repeats` 默认 2000，范围为 1000 至 50000，累计抽取最多 4000 万个单位。两项仅用于 bootstrap。程序先排序 ID 和组名。逐字节复现时请固定工具版本、Python 版本和参数。
 - 应事先确定比较方案。反复检验、挑选检查点和同时比较多个指标会增加假发现风险。工具未做多重比较校正，也不会给出模型普适优劣的判断。
 
@@ -91,6 +92,24 @@ paired-eval-stats examples/before.csv examples/after.csv --kind score \
 ```
 
 `--min-candidate`、`--max-candidate` 限制候选均值。`--min-delta`、`--max-delta` 限制带符号的配对差值。各门槛都包含边界，需同时满足。二元均值门槛范围为 [0,1]，差值门槛为 [−1,1]。数值门槛遵循输入数值格式，差值门槛可达 ±2×10⁹。使用门槛时要求严格配对，判定只依据观测值，不使用 p 值或区间。
+
+### 指定可容许的退步量
+
+每种门槛最多指定一次。重复同名门槛会退出 2，包括重复相同数值和混用 `--参数 数值`、`--参数=数值` 的情况。后一个参数无法覆盖前一个门槛。
+
+同时使用 `--direction` 和 `--max-regression M` 可设定业务上能接受的最大绝对退步量 M。差值始终为候选减基线。判定只依据观测均值，通过门槛不能证明统计非劣、等效或未来表现。
+
+| 偏好方向 | 包含边界的条件 | 等价原始门槛 | 例子 |
+| --- | --- | --- | --- |
+| `higher` 越高越好 | 差值 ≥ −M | `--min-delta -M` | 允许通过率下降 1 个百分点时 M = 0.01 |
+| `lower` 越低越好 | 差值 ≤ M | `--max-delta M` | 允许时延增加 5 毫秒时 M = 5 |
+
+M 须非负，格式同差值门槛。二元通过率只接受 `higher`，M 最大为 1。这两个参数不能和显式差值门槛混用，可以同时限制候选均值。指定该策略时，JSON 增加 `regression_policy`，并在 `gates` 中保留等价的带符号门槛。
+
+```sh
+paired-eval-stats examples/base.csv examples/trial.jsonl --kind binary --direction higher --max-regression 0.01
+paired-eval-stats examples/before.csv examples/after.csv --kind score --direction lower --max-regression 5 --max-candidate 150
+```
 
 | 退出码 | 含义 |
 | --- | --- |
