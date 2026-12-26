@@ -10,6 +10,15 @@ from .data import InputError, SCALE, fixed, read_run
 from .stats import compare
 
 
+class _Once(argparse.Action):
+    """Reject repeated policy flags, including --flag=value and mixed spellings."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest) is not None:
+            raise argparse.ArgumentError(self, "may be specified only once")
+        setattr(namespace, self.dest, values)
+
+
 def _parser():
     parser = argparse.ArgumentParser(
         prog="paired-eval-stats", allow_abbrev=False,
@@ -25,11 +34,15 @@ def _parser():
     parser.add_argument("--format", choices=["markdown", "json"], default="markdown")
     parser.add_argument("--seed", type=int, help="bootstrap seed, 0..4294967295 (default 0)")
     parser.add_argument("--repeats", type=int, help="bootstrap draws of a full sample, 1000..50000 (default 2000)")
-    gates = parser.add_argument_group("inclusive gates on observed means (exit 1 on failure)")
+    gates = parser.add_argument_group("inclusive observed-value gates (each once, exit 1 on failure)")
     for target in ("candidate", "delta"):
         for side in ("min", "max"):
-            gates.add_argument(f"--{side}-{target}", metavar="VALUE",
+            gates.add_argument(f"--{side}-{target}", action=_Once, metavar="VALUE",
                                help=f"{side}imum {target} in raw units (binary rates as fractions)")
+    gates.add_argument("--direction", action=_Once, choices=["higher", "lower"],
+                       help="which direction is better, required with --max-regression")
+    gates.add_argument("--max-regression", action=_Once, metavar="MARGIN",
+                       help="allowed worsening in raw units, used instead of delta bounds")
     return parser
 
 
@@ -51,6 +64,24 @@ def _limits(args):
                         raise InputError(f"{key}: binary gates require fractions in range")
         if low in limits and high in limits and limits[low] > limits[high]:
             raise InputError(f"{low} exceeds {high}")
+    if (args.direction is None) != (args.max_regression is None):
+        raise InputError("--direction and --max-regression must be specified together")
+    if args.direction is not None:
+        if "min_delta" in limits or "max_delta" in limits:
+            raise InputError("--max-regression cannot be combined with explicit delta bounds")
+        if args.kind == "binary" and args.direction != "higher":
+            raise InputError("binary pass rates require --direction higher")
+        try:
+            margin = fixed(args.max_regression, 2_000_000_000)
+        except InputError as exc:
+            raise InputError(f"--max-regression: {exc}") from exc
+        if margin < 0 or (args.kind == "binary" and margin > SCALE):
+            raise InputError("--max-regression must be nonnegative and at most 1 for pass rates")
+        # Keep delta signed and reuse the exact integer gate comparison.
+        if args.direction == "higher":
+            limits["min_delta"] = -margin
+        else:
+            limits["max_delta"] = margin
     return limits
 
 
@@ -67,7 +98,14 @@ def analyze(args):
     if (args.kind == "binary" and not a.grouped
             and (args.seed is not None or args.repeats is not None)):
         raise InputError("bootstrap options do not apply to ungrouped binary data")
-    return compare(a, b, args.kind, args.missing, args.repeats or 2000, args.seed or 0, limits)
+    report = compare(a, b, args.kind, args.missing, args.repeats or 2000, args.seed or 0, limits)
+    if args.direction is not None:
+        report["regression_policy"] = {
+            "direction": args.direction,
+            "max_regression": args.max_regression,
+            "scope": "Observed means only. Passing does not establish statistical non-inferiority.",
+        }
+    return report
 
 
 def markdown(report):
@@ -106,6 +144,12 @@ def markdown(report):
                       f"({interval['repeats']} replicates, seed {interval['seed']})."])
     if report["gates"]:
         lines.extend(["", "## Observed-value gates", ""])
+        policy = report.get("regression_policy")
+        if policy:
+            lines.extend([
+                f"{policy['direction'].capitalize()} is better. Allowed worsening = "
+                f"{policy['max_regression']} in raw units. {policy['scope']}", "",
+            ])
         for gate in report["gates"]:
             result = "PASS" if gate["passed"] else "FAIL"
             lines.append(f"- **{result}** `{gate['rule']}` = {gate['threshold']}")

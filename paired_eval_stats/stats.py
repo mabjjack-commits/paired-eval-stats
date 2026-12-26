@@ -53,8 +53,6 @@ def bootstrap(blocks, repeats, seed, warnings):
         raise InputError("bootstrap exceeds 40000000 draws. Reduce --repeats.")
     if units < 30:
         warnings.append("Fewer than 30 units. Percentile coverage may be poor.")
-    if max(c for _, c in blocks) * 4 > sum(c for _, c in blocks):
-        warnings.append("One group contains over 25% of rows. Check its influence.")
     choose = random.Random(seed).choice
     means = []
     for _ in range(repeats):
@@ -107,7 +105,10 @@ def compare(a, b, kind, missing, repeats, seed, limits):
     warnings = []
     if coverage["baseline_only"] or coverage["candidate_only"]:
         warnings.append("Unmatched IDs excluded. Selective missingness may bias the result.")
-    if len(blocks) < 10:
+    # Concentration is a property of the matched sample, even without an interval.
+    if a.grouped and 4 * max(size for _, size in blocks) > n:
+        warnings.append("One group contains over 25% of rows. Check its influence.")
+    if len(blocks) < MIN_UNITS:
         warnings.append("Very few independent units. Treat the observed change as exploratory.")
     report = {
         "schema_version": 1,
