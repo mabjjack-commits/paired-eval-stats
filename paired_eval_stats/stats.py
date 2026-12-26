@@ -11,6 +11,11 @@ MAX_DRAWS = 40_000_000
 
 
 def exact_mcnemar(gains, losses):
+    """Conditional test on discordant binary pairs."""
+    return _two_sided_binomial(gains, losses)
+
+
+def _two_sided_binomial(gains, losses):
     """Two-sided conditional binomial tail including the observed outcome."""
     n = gains + losses
     k = min(gains, losses)

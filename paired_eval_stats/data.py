@@ -144,7 +144,10 @@ def read_run(path: Path, kind: str, role: str) -> Run:
                     raise InputError("value must be a JSON number")
                 if kind == "binary" and value not in ("0", "1"):
                     raise InputError("binary value must be exactly 0 or 1")
-                run.rows[item] = Row(fixed(value), group)
+                scaled = fixed(value)
+                if kind == "continuous" and scaled < 0:
+                    raise InputError("continuous measurements must be nonnegative")
+                run.rows[item] = Row(scaled, group)
     except (InputError, OSError, UnicodeError, csv.Error, json.JSONDecodeError,
             RecursionError) as exc:
         detail = exc.strerror if isinstance(exc, OSError) else str(exc)

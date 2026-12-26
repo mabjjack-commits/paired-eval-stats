@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import __version__, continuous
 from .data import InputError, SCALE, fixed, read_run
 from .stats import compare
 
@@ -23,26 +23,36 @@ def _parser():
     parser = argparse.ArgumentParser(
         prog="paired-eval-stats", allow_abbrev=False,
         description="Compare two runs on identical IDs. Delta = candidate - baseline.",
-        epilog="Columns: id,metric,unit,value[,group]. Binary uses unit pass and 0/1.",
+        epilog="Columns: id,metric,unit,value[,group]. Binary uses unit pass and 0/1. "
+               "Exit 0: gates pass or absent. Exit 1: gate failed. Exit 2: invalid request.",
     )
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     parser.add_argument("baseline", type=Path, help="baseline .csv or .jsonl")
     parser.add_argument("candidate", type=Path, help="candidate .csv or .jsonl")
-    parser.add_argument("--kind", choices=["binary", "score"], required=True)
-    parser.add_argument("--missing", choices=["error", "drop"], default="error",
+    parser.add_argument("--kind", action=_Once, choices=["binary", "score", "continuous"],
+                        required=True, help="binary: pass/fail, score: signed, "
+                        "continuous: nonnegative with explicit direction")
+    parser.add_argument("--missing", action=_Once, choices=["error", "drop"],
                         help="require identical IDs (default) or explicitly keep intersection")
-    parser.add_argument("--format", choices=["markdown", "json"], default="markdown")
-    parser.add_argument("--seed", type=int, help="bootstrap seed, 0..4294967295 (default 0)")
-    parser.add_argument("--repeats", type=int, help="bootstrap draws of a full sample, 1000..50000 (default 2000)")
+    parser.add_argument("--format", action=_Once, choices=["markdown", "json"], help="default markdown")
+    parser.add_argument("--seed", action=_Once, type=int, help="bootstrap seed, 0..4294967295 (default 0)")
+    parser.add_argument("--repeats", action=_Once, type=int,
+                        help="1000..50000 bootstrap replicates (continuous: opt in, otherwise 2000)")
     gates = parser.add_argument_group("inclusive observed-value gates (each once, exit 1 on failure)")
     for target in ("candidate", "delta"):
         for side in ("min", "max"):
             gates.add_argument(f"--{side}-{target}", action=_Once, metavar="VALUE",
                                help=f"{side}imum {target} in raw units (binary rates as fractions)")
     gates.add_argument("--direction", action=_Once, choices=["higher", "lower"],
-                       help="which direction is better, required with --max-regression")
+                       help="required for continuous measurements or --max-regression")
     gates.add_argument("--max-regression", action=_Once, metavar="MARGIN",
                        help="allowed worsening in raw units, used instead of delta bounds")
+    measurements = parser.add_argument_group("continuous measurements only")
+    measurements.add_argument("--independent", action=_Once, choices=["pair", "group"],
+                              help="declare independent units for the exact sign test. "
+                                   "Add --repeats to bootstrap the paired mean.")
+    measurements.add_argument("--max-p95", action=_Once, metavar="VALUE",
+                              help="inclusive cap on candidate p95, lower-is-better only")
     return parser
 
 
@@ -58,12 +68,19 @@ def _limits(args):
                     limits[key] = fixed(token, max_abs)
                 except InputError as exc:
                     raise InputError(f"{key}: {exc}") from exc
+                if args.kind == "continuous" and target == "candidate" and limits[key] < 0:
+                    raise InputError(f"{key}: candidate bound must be nonnegative")
                 if args.kind == "binary":
                     minimum = 0 if target == "candidate" else -SCALE
                     if not minimum <= limits[key] <= SCALE:
                         raise InputError(f"{key}: binary gates require fractions in range")
         if low in limits and high in limits and limits[low] > limits[high]:
             raise InputError(f"{low} exceeds {high}")
+    if args.kind == "continuous":
+        if args.direction is None:
+            raise InputError("--kind continuous requires --direction higher or lower")
+        if args.max_regression is None:
+            return limits
     if (args.direction is None) != (args.max_regression is None):
         raise InputError("--direction and --max-regression must be specified together")
     if args.direction is not None:
@@ -85,21 +102,46 @@ def _limits(args):
     return limits
 
 
+def _measurement_options(args):
+    if args.kind != "continuous":
+        if args.independent is not None or args.max_p95 is not None:
+            raise InputError("--independent and --max-p95 are for --kind continuous only")
+        return None
+    if args.repeats is not None and args.independent is None:
+        raise InputError("continuous bootstrap requires --independent pair or group")
+    if args.seed is not None and args.repeats is None:
+        raise InputError("continuous --seed requires explicit --repeats")
+    if args.max_p95 is None:
+        return None
+    cap = fixed(args.max_p95)
+    if args.direction != "lower" or cap < 0:
+        raise InputError("--max-p95 requires --direction lower and a nonnegative cap")
+    return cap
+
+
 def analyze(args):
+    args.missing = args.missing or "error"
     if args.seed is not None and not 0 <= args.seed <= 2**32 - 1:
         raise InputError("--seed must be in 0..4294967295")
     if args.repeats is not None and not 1000 <= args.repeats <= 50_000:
         raise InputError("--repeats must be in 1000..50000")
     limits = _limits(args)
-    if limits and args.missing == "drop":
+    cap = _measurement_options(args)
+    if (limits or cap is not None) and args.missing == "drop":
         raise InputError("gates require strict matching. Remove --missing drop.")
     a = read_run(args.baseline, args.kind, "baseline")
     b = read_run(args.candidate, args.kind, "candidate")
-    if (args.kind == "binary" and not a.grouped
-            and (args.seed is not None or args.repeats is not None)):
-        raise InputError("bootstrap options do not apply to ungrouped binary data")
-    report = compare(a, b, args.kind, args.missing, args.repeats or 2000, args.seed or 0, limits)
-    if args.direction is not None:
+    if args.kind == "continuous":
+        report = continuous.compare_continuous(
+            a, b, direction=args.direction, missing=args.missing, independent=args.independent,
+            repeats=args.repeats, seed=args.seed or 0, limits=limits, max_p95=cap,
+        )
+    else:
+        if (args.kind == "binary" and not a.grouped
+                and (args.seed is not None or args.repeats is not None)):
+            raise InputError("bootstrap options do not apply to ungrouped binary data")
+        report = compare(a, b, args.kind, args.missing, args.repeats or 2000, args.seed or 0, limits)
+    if args.max_regression is not None:
         report["regression_policy"] = {
             "direction": args.direction,
             "max_regression": args.max_regression,
@@ -109,6 +151,8 @@ def analyze(args):
 
 
 def markdown(report):
+    if report["kind"] == "continuous":
+        return continuous.markdown(report)
     c = report["coverage"]
     lines = [
         f"# Paired comparison of `{report['metric']}` ({report['unit']})",
