@@ -1,0 +1,30 @@
+name: Tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        python: ["3.9", "3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -v
+      - name: Build and test an isolated installation
+        run: |
+          python -m pip wheel --no-deps . -w dist
+          python -m venv "$RUNNER_TEMP/smoke"
+          "$RUNNER_TEMP/smoke/bin/python" -m pip install --no-index dist/*.whl
+          cd "$RUNNER_TEMP"
+          smoke/bin/paired-eval-stats --kind binary "$GITHUB_WORKSPACE/examples/base.csv" "$GITHUB_WORKSPACE/examples/trial.jsonl" --min-delta 0.25
+          smoke/bin/paired-eval-stats --kind score "$GITHUB_WORKSPACE/examples/before.csv" "$GITHUB_WORKSPACE/examples/after.csv" --seed 42 --format json
