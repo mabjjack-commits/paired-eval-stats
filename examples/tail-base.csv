@@ -1,0 +1,7 @@
+id,metric,unit,value
+q1,latency,ms,0
+q2,latency,ms,5
+q3,latency,ms,10
+q4,latency,ms,20
+q5,latency,ms,40
+q6,latency,ms,50

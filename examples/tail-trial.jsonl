@@ -1,0 +1,6 @@
+{"id":"q6","metric":"latency","unit":"ms","value":100}
+{"id":"q5","metric":"latency","unit":"ms","value":30}
+{"id":"q4","metric":"latency","unit":"ms","value":10}
+{"id":"q3","metric":"latency","unit":"ms","value":8}
+{"id":"q2","metric":"latency","unit":"ms","value":20}
+{"id":"q1","metric":"latency","unit":"ms","value":0}

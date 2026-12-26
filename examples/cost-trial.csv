@@ -1,0 +1,5 @@
+id,metric,unit,value
+job-03,egress_cost,USD,0.004
+job-04,egress_cost,USD,0.006
+job-01,egress_cost,USD,0
+job-02,egress_cost,USD,0.002
