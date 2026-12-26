@@ -23,9 +23,30 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - name: Build and test an isolated installation
         run: |
-          python -m pip wheel --no-deps . -w dist
+          python -m pip install build
+          python -m build  # wheel built from the generated sdist
           python -m venv "$RUNNER_TEMP/smoke"
           "$RUNNER_TEMP/smoke/bin/python" -m pip install --no-index dist/*.whl
           cd "$RUNNER_TEMP"
+          smoke/bin/python -m pip check
+          smoke/bin/paired-eval-stats --help
+          version=$(smoke/bin/python -c 'from importlib.metadata import version; print(version("paired-eval-stats"))')
+          test "$(smoke/bin/paired-eval-stats --version)" = "paired-eval-stats $version"
           smoke/bin/paired-eval-stats --kind binary "$GITHUB_WORKSPACE/examples/base.csv" "$GITHUB_WORKSPACE/examples/trial.jsonl" --min-delta 0.25
           smoke/bin/paired-eval-stats --kind score "$GITHUB_WORKSPACE/examples/before.csv" "$GITHUB_WORKSPACE/examples/after.csv" --seed 42 --format json
+      - name: Verify continuous measurement reports and exact tail gates
+        run: |
+          cd "$RUNNER_TEMP"
+          cli=smoke/bin/paired-eval-stats
+          data="$GITHUB_WORKSPACE/examples"
+          "$cli" "$data/tail-base.csv" "$data/tail-trial.jsonl" --kind continuous --direction lower --max-p95 82.5 --format json > tail.json
+          smoke/bin/python -c 'import json; r=json.load(open("tail.json")); assert r["median_delta"] == -1 and r["sign_test"] is None'
+          "$cli" "$data/cost-base.csv" "$data/cost-trial.csv" --kind continuous --direction lower --max-candidate 0.003 --format json > cost.json
+          smoke/bin/python -c 'import json; r=json.load(open("cost.json")); assert r["relative_mean_change"] is None and r["exact"]["candidate_total"] == "0.012"'
+          result=0
+          "$cli" "$data/tail-base.csv" "$data/tail-trial.jsonl" --kind continuous --direction lower --max-p95 80 || result=$?
+          test "$result" = 1
+          result=0
+          "$cli" "$data/tail-base.csv" "$data/tail-trial.jsonl" --kind continuous --direction lower --max-p95 80 --max-p95 100 || result=$?
+          test "$result" = 2
+          "$cli" "$data/before.csv" "$data/after.csv" --kind continuous --direction lower --independent group --repeats 2000 --seed 42
