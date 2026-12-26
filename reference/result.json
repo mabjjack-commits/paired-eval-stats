@@ -1,0 +1,98 @@
+{
+  "gains/losses/unchanged": {
+    "0/0/8": {
+      "case": "no_discordance",
+      "p_decimal": "1",
+      "p_value": 1.0
+    },
+    "0/1075/0": {
+      "case": "subnormal_or_underflow",
+      "p_decimal": "4.9406564584124654E-324",
+      "p_value": 5e-324,
+      "scipy": 0.0
+    },
+    "1/0/2": {
+      "p_decimal": "1",
+      "p_value": 1.0,
+      "scipy": 1.0
+    },
+    "1/5/20": {
+      "p_decimal": "0.21875",
+      "p_value": 0.21875,
+      "scipy": 0.21875
+    },
+    "1074/0/0": {
+      "case": "subnormal_or_underflow",
+      "p_decimal": "9.8813129168249309E-324",
+      "p_value": 1e-323,
+      "scipy": 1e-323
+    },
+    "1075/0/0": {
+      "case": "subnormal_or_underflow",
+      "p_decimal": "4.9406564584124654E-324",
+      "p_value": 5e-324,
+      "scipy": 0.0
+    },
+    "1076/0/0": {
+      "case": "subnormal_or_underflow",
+      "p_decimal": "2.4703282292062327E-324",
+      "p_value": null,
+      "scipy": 0.0
+    },
+    "13/2/3": {
+      "p_decimal": "0.00738525390625",
+      "p_value": 0.00738525390625,
+      "scipy": 0.00738525390625
+    },
+    "2/0/0": {
+      "p_decimal": "0.5",
+      "p_value": 0.5,
+      "scipy": 0.5
+    },
+    "20000/0/0": {
+      "case": "subnormal_or_underflow",
+      "p_decimal": "5.0247761153974892E-6021",
+      "p_value": null,
+      "scipy": 0.0
+    },
+    "34/0/0": {
+      "p_decimal": "1.1641532182693481E-10",
+      "p_value": 1.1641532182693481e-10,
+      "scipy": 1.1641532182693481e-10
+    },
+    "4/5/0": {
+      "p_decimal": "1",
+      "p_value": 1.0,
+      "scipy": 1.0
+    },
+    "5/1/0": {
+      "p_decimal": "0.21875",
+      "p_value": 0.21875,
+      "scipy": 0.21875
+    },
+    "5/5/0": {
+      "p_decimal": "1",
+      "p_value": 1.0,
+      "scipy": 1.0
+    },
+    "90/10/0": {
+      "p_decimal": "3.0632901754379851E-17",
+      "p_value": 3.063290175437985e-17,
+      "scipy": 3.0632901754379845e-17
+    },
+    "9998/10002/0": {
+      "p_decimal": "0.98307565231557596",
+      "p_value": 0.9830756523155759,
+      "scipy": 0.9830756523155776
+    }
+  },
+  "grouped_mcnemar": null,
+  "max_relative_error": 1.6940044573529373e-15,
+  "normal_checks": 10,
+  "packages": {
+    "numpy": "2.4.2",
+    "scipy": "1.17.0"
+  },
+  "python": "3.12.15",
+  "tool": "0.3.0"
+}
