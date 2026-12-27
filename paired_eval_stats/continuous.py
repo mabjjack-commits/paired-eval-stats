@@ -110,10 +110,7 @@ def compare_continuous(a, b, *, direction, missing, independent, repeats, seed,
         counts = _changes((total for total, _ in blocks), direction)
         test = _signs(counts, unit, warnings)
         if repeats is not None:
-            interval = bootstrap(blocks, repeats, seed, warnings)
-            if interval and interval["low"] == interval["high"]:
-                interval = None
-                warnings.append("Degenerate bootstrap interval withheld.")
+            interval = bootstrap(blocks, repeats, seed, warnings, withhold_degenerate=True)
 
     return {
         "kind": "continuous",

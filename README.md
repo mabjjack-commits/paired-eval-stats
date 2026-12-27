@@ -19,13 +19,13 @@ To install the CLI, use a Python with setuptools ≥58 and wheel available for t
 python3 -m pip wheel --no-index --no-build-isolation --no-deps . -w dist
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install --no-index --no-deps dist/paired_eval_stats-0.3.0-py3-none-any.whl
+python -m pip install --no-index --no-deps dist/paired_eval_stats-0.3.1-py3-none-any.whl
 python -m pip check
 paired-eval-stats --version
 paired-eval-stats --help
 ```
 
-Expect `paired-eval-stats 0.3.0`. If pip may download build tools, `python -m pip install .` in a fresh virtual environment is another option. The synthetic inputs below ship in the source distribution. The wheel installs just the tool.
+Expect `paired-eval-stats 0.3.1`. If pip may download build tools, `python -m pip install .` in a fresh virtual environment is another option. The synthetic inputs below ship in the source distribution. The wheel installs just the tool.
 
 ```sh
 paired-eval-stats examples/base.csv examples/trial.jsonl --kind binary
@@ -80,7 +80,7 @@ paired-eval-stats examples/cost-base.csv examples/cost-trial.csv --kind continuo
 Only declare `--independent pair` for representative, independent paired IDs with no group column. For repeated observations within independent representative sessions, supply identical group assignments and use `--independent group`. A declaration inconsistent with the group column is rejected. If sessions overlap, measurements share time trends or independence is unknown, omit the flag. The program cannot validate the sampling design.
 
 - This declaration requests an exact two-sided sign test. Each independent unit contributes one sign, based on its paired difference or its **within-group mean difference**. Drop zero signs for the test only. Given m non-ties, the null is independent, equally likely directions conditional on non-ties. Of 2^m equally likely sign patterns, exactly C(m,j) have j improvements. Sum the two inclusive tails as in the binary formula below. With no non-ties the p-value is undefined. Very few signs give limited resolution. `p_decimal` preserves tiny probabilities when `p_value` underflows to null. This test concerns direction among non-ties. It cannot establish a change in mean or tail latency.
-- Add `--repeats B` to request a 95% percentile interval for **the row-weighted mean paired difference only**. This resamples whole pairs or whole groups, using each replicate's actual row count. It includes ties. `--seed` requires explicit repeats here. The same bootstrap limits below apply. Fewer than 10 independent units or equal interval endpoints suppress the interval. With few or highly unequal groups, coverage may be poor. A sign test counts every group once, whereas a large group contributes more rows to the mean.
+- Add `--repeats B` to request a 95% percentile interval for **the row-weighted mean paired difference only**. This resamples whole pairs or whole groups, using each replicate's actual row count. It includes ties. `--seed` requires explicit repeats here. The same bootstrap limits below apply. Fewer than 10 independent units or exactly equal endpoints before rounding suppress the interval. With few or highly unequal groups, coverage may be poor. A sign test counts every group once, whereas a large group contributes more rows to the mean.
 - Existing mean gates work on the observed data. With `lower`, `--max-p95 X` also requires candidate p95 ≤ X in raw units. Gate comparisons use scaled integers before any floating-point display rounding, including the fractional interpolation for p95. Gates require strict matching. A passing tolerance provides no statistical non-inferiority guarantee. Supply each option only once.
 
 In the 16 synthetic sessions, 10 group means improve and 6 worsen, giving two-sided p = 0.454498291015625. Conditional on which units are non-tied, the null requires independent signs with improvement probability 1/2 **for each unit**. Balance in aggregate alone is insufficient. A single large slowdown can outweigh a majority of faster rows within one group. Tail counts use integers and `p_decimal` has up to 17 significant digits. The example's whole-group bootstrap interval of about [−7.81, −0.85] ms concerns the row-weighted mean change. The two statistics answer different questions and the interval is exploratory with 16 groups.
@@ -113,6 +113,10 @@ s1-02,latency,ms,98,s1
 - Different metrics, units and group schemas are errors, even on unmatched rows. Unit labels are declarations. Check that both runs use identical grading rules, denominators and scales before exporting. No automatic conversion or guessing.
 - Each file allows 1–20,000 data rows, ≤16 MiB, ≤8,192 bytes per physical line including line endings. Duplicate IDs always fail. By default ID sets must match. `--missing drop` explicitly takes the nonempty intersection, reports counts on each side and warns about selection bias. Never silently count a missing observation as failure. Dropping a timed-out candidate may favor it. Predefine how to score timeouts and failed runs.
 - For one measurement per independent session, use the session as `id`. For multiple observations per session, give each observation a unique ID and share the session as `group`. Missing rows are dropped individually under `drop`, so a group can be partially observed.
+
+### Repeated runs of one task
+
+Twelve retries of one task can have twelve unique IDs and still represent just one task. If all twelve switch from fail to pass, omitting the group yields McNemar p = 0.00048828125 under the independent-pair assumption. That assumption cannot be inferred from the IDs. When tasks are the independent units, give these rows one shared task group on both sides. The table still counts twelve gains, but the tool withholds McNemar and has too few groups for an interval. The bootstrap seed only controls resampling. It cannot create new independent tasks. If tasks also share correlated runs or seeds across groups, a single grouping column may be inadequate. Read the result descriptively.
 
 ## What is estimated
 
@@ -172,6 +176,10 @@ paired-eval-stats examples/before.csv examples/after.csv --kind score --directio
 | 2 | Invalid arguments, input or computation budget. Diagnostic on stderr |
 
 ## Versions and replay
+
+**0.3.1 corrects bootstrap endpoint rounding.** Each replicate mean stays a rational number through sorting and interpolation. Only the final endpoints are converted to floats. When distinct endpoints round to the same float, the report keeps the interval and warns that its nonzero width cannot be displayed. Check `warnings` before interpreting equal `low` and `high` values. The sampling sequence, observed-value gates and report schema are unchanged. Replaying earlier versions may produce different endpoints near a rounding boundary.
+
+For a reproducible example, take 13 pairs ordered by IDs `00` through `12`. The first six decrease from 302.1 to 0 and the other seven increase from 0 to 685.9. With `--kind score --seed 4 --repeats 1000`, the lower endpoint interpolates between −74.1 and 1.9 at rank 24.975. The result is exactly 0. Version 0.3.0 reported about +2.27 × 10⁻¹⁶. The regression test also covers a sign reversal and both comparison directions. Exact arithmetic for these sampled values does not eliminate sampling uncertainty.
 
 `tool_version` identifies the producing software. Decode reports by `kind` and `schema_version`. Version 0.3.0 retains schema 1 for binary and score reports and introduces a separate schema 1 for continuous reports. Older consumers should reject unknown kinds. Repeated analysis options, including previously overwritten flags such as `--seed`, now exit 2.
 

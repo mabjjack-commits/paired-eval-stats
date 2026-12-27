@@ -2,6 +2,7 @@
 
 import random
 from decimal import Decimal, localcontext
+from fractions import Fraction
 
 from . import __version__
 from .data import InputError, SCALE, match
@@ -49,7 +50,7 @@ def _percentile(ordered, per_mille):
     return (ordered[index] * (1000 - rest) + ordered[index + 1] * rest) / 1000
 
 
-def bootstrap(blocks, repeats, seed, warnings):
+def bootstrap(blocks, repeats, seed, warnings, *, withhold_degenerate=False):
     units = len(blocks)
     if units < MIN_UNITS:
         warnings.append("Fewer than 10 independent units. Bootstrap interval withheld.")
@@ -66,11 +67,20 @@ def bootstrap(blocks, repeats, seed, warnings):
             diff, size = choose(blocks)
             total += diff
             count += size
-        means.append(total / (count * SCALE))
+        # Unequal groups can give every draw a different denominator.
+        # Rounding before interpolation can even reverse an endpoint's sign.
+        means.append(Fraction(total, count * SCALE))
     means.sort()
-    low, high = _percentile(means, 25), _percentile(means, 975)
-    if low == high:
+    exact_low, exact_high = _percentile(means, 25), _percentile(means, 975)
+    low, high = float(exact_low), float(exact_high)
+    if exact_low == exact_high:
         warnings.append("Collapsed interval. Resampling cannot reveal unseen variation.")
+        if withhold_degenerate:
+            warnings.append("Degenerate bootstrap interval withheld.")
+            return None
+    elif low == high:
+        warnings.append("Distinct bootstrap endpoints round to the same float. "
+                        "The displayed interval cannot show its nonzero width.")
     return {
         "method": "percentile",
         "confidence": 0.95,
