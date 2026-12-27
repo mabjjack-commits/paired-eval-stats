@@ -128,6 +128,60 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(report["bootstrap"]["high"], 2)
         self.assertEqual(report["independent_units"], 30)
 
+    def test_bootstrap_interpolation_preserves_zero_and_sign(self):
+        # Sorted IDs 00..05 have delta -x, 06..12 have +y. For seed 4
+        # the draws bracketing rank 24.975 contain 10 and 9 negative rows.
+        # Their weighted mean is (159*y - 361*x)/520.
+        for x, y, expected in [
+            ("302.1", "685.9", 0.0),
+            ("318000000.000001114", "722000000.000002529", -43 / 520_000_000_000),
+        ]:
+            left = [x] * 6 + ["0"] * 7
+            right = ["0"] * 6 + [y] * 7
+
+            def csv(values):
+                return HEADER + "\n" + "".join(
+                    f"{i:02},time,ms,{value}\n" for i, value in enumerate(values))
+
+            for kind in ("score", "continuous"):
+                with self.subTest(x=x, kind=kind):
+                    options = ["--seed", "4", "--repeats", "1000"]
+                    if kind == "continuous":
+                        options += ["--direction", "lower", "--independent", "pair"]
+                    self.write_pair(csv(left), csv(right))
+                    report = self.invoke(*options, kind=kind)
+                    self.assertEqual(report["bootstrap"]["low"], expected)
+                    self.write_pair(csv(right), csv(left))
+                    reverse = self.invoke(*options, kind=kind)
+                    self.assertEqual(reverse["bootstrap"]["high"], -expected)
+                    self.assertEqual(reverse["bootstrap"]["low"], -report["bootstrap"]["high"])
+
+    def test_distinct_bootstrap_endpoints_round_to_one_float(self):
+        # Seed 4 draws 2 and 8 copies of the smaller value at the two
+        # percentile cutoffs. The exact interval has width 6e-10.
+        def rows(values):
+            return HEADER + "\n" + "".join(
+                f"{i},time,ms,{value}\n" for i, value in enumerate(values))
+
+        zero = rows([0] * 10)
+        near = rows(["999999999.999999999"] * 5 + [1000000000] * 5)
+        for kind in ("score", "continuous"):
+            options = ["--seed", "4", "--repeats", "1000"]
+            if kind == "continuous":
+                options += ["--direction", "lower", "--independent", "pair"]
+            for left, right, endpoint in [(zero, near, 1e9), (near, zero, -1e9)]:
+                with self.subTest(kind=kind, endpoint=endpoint):
+                    self.write_pair(left, right)
+                    report = self.invoke(*options, kind=kind)
+                    interval = report["bootstrap"]
+                    self.assertIsNotNone(interval)
+                    self.assertEqual((interval["low"], interval["high"]), (endpoint, endpoint))
+                    markdown = self.invoke(*options, kind=kind, output="markdown")
+                    for text in (" ".join(report["warnings"]), markdown):
+                        self.assertIn("same float", text)
+                        self.assertNotIn("Collapsed interval", text)
+                        self.assertNotIn("Degenerate bootstrap", text)
+
     def test_exact_threshold_with_large_offset(self):
         left = HEADER + "\na,m,ms,999999999.999999999"
         right = HEADER + "\na,m,ms,1000000000"

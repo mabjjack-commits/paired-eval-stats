@@ -123,6 +123,8 @@ class MeasurementCLI(unittest.TestCase):
         self.assertEqual(r["sign_test"]["status"], "no_non_ties")
         self.assertIsNone(r["sign_test"]["p_value"])
         self.assertIsNone(r["bootstrap"])
+        self.assertIn("Degenerate bootstrap interval withheld.", r["warnings"])
+        self.assertNotIn("same float", " ".join(r["warnings"]))
         self.assertIn("undefined", self.run_cli(*args, fmt="markdown"))
 
     def test_group_signs_and_zero_sum_tie(self):
@@ -227,8 +229,8 @@ class MeasurementCLI(unittest.TestCase):
                 groups[rng.randrange(10)] for _ in range(10)))
             means.append(Fraction(sum(rows), len(rows)) - 5)
         cuts = quantiles(means, n=40, method="inclusive")
-        self.assertAlmostEqual(r["bootstrap"]["low"], float(cuts[0]))
-        self.assertAlmostEqual(r["bootstrap"]["high"], float(cuts[-1]))
+        self.assertEqual(r["bootstrap"]["low"], float(cuts[0]))
+        self.assertEqual(r["bootstrap"]["high"], float(cuts[-1]))
 
     def test_zero_cost_reference_and_inclusive_budget(self):
         self.base = EXAMPLES / "cost-base.csv"
