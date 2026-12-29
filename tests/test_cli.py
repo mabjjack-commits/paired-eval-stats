@@ -56,6 +56,23 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(reverse["delta"], -0.25)
         self.assertEqual(reverse["mcnemar"], report["mcnemar"])
 
+    def test_csv_extra_carriage_returns_cannot_hide_blank_records(self):
+        # csv.reader on an LF-delimited chunk can consume several CR terminators.
+        crlf = SIMPLE.replace("\n", "\r\n").encode()
+        self.a.write_bytes(crlf)
+        self.b.write_bytes(crlf)
+        self.assertEqual(self.invoke("--min-delta", "0")["coverage"]["matched"], 2)
+        for path, role in ((self.a, "baseline"), (self.b, "candidate")):
+            for data in (crlf.replace(b"\r\n", b"\r\r\n", 1),
+                         crlf.replace(b"1\r\n", b"1\r\r\n"),
+                         crlf[:-2] + b"\r\r"):
+                with self.subTest(role=role, data=data):
+                    path.write_bytes(data)
+                    error = self.invoke("--min-delta", "0", code=2)
+                    self.assertIn(role, error)
+                    self.assertIn("blank line", error)
+            path.write_bytes(crlf)
+
     def test_no_discordance(self):
         report = self.invoke()
         self.assertEqual(report["mcnemar"]["p_value"], 1)
