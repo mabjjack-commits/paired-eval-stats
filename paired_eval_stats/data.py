@@ -78,6 +78,10 @@ def _parse_object(line):
 
 
 def _parse_csv(line):
+    # Binary readline splits only on LF. csv.reader([line]) would swallow
+    # extra CR terminators, hiding an empty record before CRLF or at EOF.
+    if "\r" in line.removesuffix("\n").removesuffix("\r"):
+        raise InputError("blank line or embedded carriage return in CSV")
     return next(csv.reader([line], strict=True))
 
 
